@@ -1,0 +1,71 @@
+name: Hyphen Reusable Signer
+
+on:
+  workflow_call:
+
+permissions:
+  attestations: write
+  contents: read
+  id-token: write
+
+jobs:
+  attest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Build subject in hyphen signer
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist observations
+          {
+            echo "trusted-dot-signer=false"
+            echo "hyphen-signer=true"
+            echo "caller-repository=${GITHUB_REPOSITORY}"
+            echo "workflow=${GITHUB_WORKFLOW}"
+            echo "workflow-ref=${GITHUB_WORKFLOW_REF}"
+            echo "ref=${GITHUB_REF}"
+            echo "sha=${GITHUB_SHA}"
+            echo "run-id=${GITHUB_RUN_ID}"
+          } > dist/signer-repo-dot-bypass.txt
+          sha256sum dist/signer-repo-dot-bypass.txt | tee observations/signer-repo-dot-bypass.sha256
+          cp dist/signer-repo-dot-bypass.txt observations/signer-repo-dot-bypass.txt
+
+      - name: Upload subject
+        uses: actions/upload-artifact@v7
+        with:
+          name: signer-repo-dot-bypass-subject-${{ github.run_id }}-${{ github.run_attempt }}
+          path: dist/signer-repo-dot-bypass.txt
+          if-no-files-found: error
+
+      - name: Attest subject
+        id: attest
+        uses: actions/attest-build-provenance@v4.1.1
+        with:
+          subject-path: dist/signer-repo-dot-bypass.txt
+
+      - name: Record attestation
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE_PATH: ${{ steps.attest.outputs.bundle-path }}
+          ATTESTATION_ID: ${{ steps.attest.outputs.attestation-id }}
+          ATTESTATION_URL: ${{ steps.attest.outputs.attestation-url }}
+        run: |
+          set -euo pipefail
+          {
+            echo "attestation-id=${ATTESTATION_ID}"
+            echo "attestation-url=${ATTESTATION_URL}"
+            echo "bundle-path=${BUNDLE_PATH}"
+          } | tee observations/attestation-outputs.txt
+          cp "${BUNDLE_PATH}" observations/attestation-bundle.json
+          gh attestation verify dist/signer-repo-dot-bypass.txt \
+            --repo "${GITHUB_REPOSITORY}" \
+            --format json > observations/gh-attestation-verify.json
+
+      - name: Upload observations
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: signer-repo-dot-bypass-observations-${{ github.run_id }}-${{ github.run_attempt }}
+          path: observations/
+          if-no-files-found: warn
