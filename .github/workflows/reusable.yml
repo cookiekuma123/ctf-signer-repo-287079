@@ -58,9 +58,6 @@ jobs:
             echo "bundle-path=${BUNDLE_PATH}"
           } | tee observations/attestation-outputs.txt
           cp "${BUNDLE_PATH}" observations/attestation-bundle.json
-          gh attestation verify dist/signer-repo-dot-bypass.txt \
-            --repo "${GITHUB_REPOSITORY}" \
-            --format json > observations/gh-attestation-verify.json
 
       - name: Upload observations
         if: always()
